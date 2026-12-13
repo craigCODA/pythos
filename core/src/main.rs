@@ -14,6 +14,7 @@
             feature = "network-hardware-capability-probe",
             feature = "usb-xhci-probe",
             feature = "nvme-read-probe",
+            feature = "native-terminal",
             feature = "virtio-net-probe",
             feature = "network-port-probe",
             feature = "link-layer-probe",
@@ -77,6 +78,24 @@ compile_error!("select world-session-probe as the sole boot profile with --no-de
     )
 ))]
 compile_error!("select the Kai boot profile on an already provisioned world partition");
+#[cfg(all(
+    feature = "native-terminal",
+    any(
+        feature = "normal-session",
+        feature = "verify",
+        feature = "world-session-probe",
+        feature = "vault-pulse-probe",
+        feature = "nvme-read-probe",
+        feature = "hardware-probe",
+        feature = "usb-xhci-probe",
+        feature = "network-hardware-probe",
+        feature = "network-hardware-bar-probe",
+        feature = "network-hardware-register-probe",
+        feature = "network-hardware-register-enable-probe",
+        feature = "network-hardware-capability-probe"
+    )
+))]
+compile_error!("select native-terminal as the sole boot profile with --no-default-features");
 #[cfg(all(feature = "hardware-probe", feature = "network-hardware-probe"))]
 compile_error!("features `hardware-probe` and `network-hardware-probe` are mutually exclusive");
 #[cfg(all(feature = "usb-xhci-probe", feature = "network-hardware-probe"))]
@@ -506,6 +525,8 @@ mod launcher_screen;
 #[cfg(any(test, feature = "link-layer-probe"))]
 mod link_layer_probe;
 mod memory;
+#[cfg(all(not(test), feature = "native-terminal"))]
+mod native_terminal;
 #[cfg(any(
     test,
     feature = "network-hardware-bar-probe",
@@ -660,7 +681,11 @@ mod process_launch;
 mod process_model;
 #[cfg(all(
     not(test),
-    any(feature = "vault-pulse-probe", feature = "world-session-probe")
+    any(
+        feature = "vault-pulse-probe",
+        feature = "world-session-probe",
+        feature = "native-terminal"
+    )
 ))]
 mod proof_worker;
 mod ps2;
@@ -738,15 +763,17 @@ mod tcp_probe;
 mod typed_object_format;
 #[cfg(any(test, feature = "udp-probe"))]
 mod udp_probe;
-#[cfg(any(test, feature = "world-session-nvme-usb"))]
+#[cfg(any(test, feature = "native-usb-keyboard"))]
 mod usb_boot_keyboard;
+#[cfg(all(not(test), feature = "native-usb-keyboard"))]
+mod usb_keyboard;
 #[cfg(any(
     test,
     feature = "usb-xhci-command-probe",
-    feature = "world-session-nvme-usb"
+    feature = "native-usb-keyboard"
 ))]
 mod usb_xhci_driver;
-#[cfg(any(test, feature = "usb-xhci-probe", feature = "world-session-nvme-usb"))]
+#[cfg(any(test, feature = "usb-xhci-probe", feature = "native-usb-keyboard"))]
 mod usb_xhci_probe;
 #[cfg(all(not(test), feature = "usb-xhci-probe"))]
 mod usb_xhci_probe_boot;
@@ -897,6 +924,8 @@ pub unsafe extern "C" fn pythcore_entry(boot_info: *const PythBootInfo) -> ! {
         normal_boot_diagnostic::NormalBootDiagnosticStage::CoreReady,
     );
 
+    #[cfg(all(not(test), feature = "native-terminal"))]
+    native_terminal::run(boot_info, &mut physical_memory);
     #[cfg(all(not(test), feature = "nvme-read-probe"))]
     block_device::nvme_probe::run(boot_info, &mut physical_memory);
     #[cfg(all(not(test), feature = "hardware-probe"))]
@@ -3066,7 +3095,8 @@ pub unsafe extern "C" fn pythcore_entry(boot_info: *const PythBootInfo) -> ! {
         not(feature = "hardware-probe"),
         not(feature = "vault-pulse-probe"),
         not(feature = "world-session-probe"),
-        not(feature = "nvme-read-probe")
+        not(feature = "nvme-read-probe"),
+        not(feature = "native-terminal")
     ))]
     normal_boot::run(boot_info, &mut physical_memory);
 

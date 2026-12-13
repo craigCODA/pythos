@@ -26,6 +26,13 @@ through an authored object's typed relationship and requires an explicit
 capability for the effect. The owner must invoke that implementation slice.
 [ADR 0121](decisions/0121-kai-native-interaction.md)
 
+The owner-invoked terminal slice has a standalone UEFI boot profile.
+PythCore owns the physical USB keyboard and display, and a protected
+PythOS task answers the read-only `help` and `status` requests. The QEMU
+keyboard and display proof passed. A target ISO is ready for the AMD
+controller and receiver in ADR 0117, with physical acceptance pending.
+[Native terminal proof](decisions/0122-native-terminal-usb-proof.md)
+
 The following sections retain earlier phase boundaries and evidence.
 
 ## Current Phase 14 Boundary

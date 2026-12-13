@@ -1230,7 +1230,10 @@ pub(crate) fn read_config_u32(bus: u8, device: u8, function: u8, offset: u8) -> 
     inl(PCI_CONFIG_DATA)
 }
 
-#[cfg(all(not(test), feature = "world-session-nvme-target"))]
+#[cfg(all(
+    not(test),
+    any(feature = "world-session-nvme-target", feature = "native-usb-keyboard")
+))]
 pub(crate) fn write_pci_config_word(bus: u8, device: u8, function: u8, offset: u8, value: u16) {
     assert!(offset.is_multiple_of(2));
     outl(
@@ -1238,6 +1241,56 @@ pub(crate) fn write_pci_config_word(bus: u8, device: u8, function: u8, offset: u
         config_address(bus, device, function, offset),
     );
     outw(PCI_CONFIG_DATA + u16::from(offset & 2), value);
+}
+
+#[cfg(all(
+    not(test),
+    any(feature = "world-session-nvme-target", feature = "native-usb-keyboard")
+))]
+/// Masks MSI and MSI-X on the selected PCI function before polled ownership.
+pub(crate) fn disable_pci_message_interrupts(
+    bus: u8,
+    device: u8,
+    function: u8,
+) -> Result<(), &'static str> {
+    const PCI_STATUS_HAS_CAPABILITIES: u32 = 1 << 20;
+    const PCI_CAPABILITY_POINTER: u8 = 0x34;
+    const CAP_MSI: u8 = 0x05;
+    const CAP_MSIX: u8 = 0x11;
+    const MSI_ENABLE: u16 = 1;
+    const MSIX_ENABLE: u16 = 1 << 15;
+
+    let read = |offset| read_config_u32(bus, device, function, offset);
+    if read(PCI_COMMAND_OFFSET) & PCI_STATUS_HAS_CAPABILITIES == 0 {
+        return Ok(());
+    }
+    let mut current = read(PCI_CAPABILITY_POINTER) as u8;
+    let mut seen = 0u64;
+    while current != 0 {
+        if current < 0x40 || !current.is_multiple_of(4) {
+            return Err("PCI_CAPABILITY_LAYOUT");
+        }
+        let bit = 1u64 << (current / 4);
+        if seen & bit != 0 {
+            return Err("PCI_CAPABILITY_LAYOUT");
+        }
+        seen |= bit;
+        let value = read(current);
+        let enable = match value as u8 {
+            CAP_MSI => MSI_ENABLE,
+            CAP_MSIX => MSIX_ENABLE,
+            _ => 0,
+        };
+        let control = (value >> 16) as u16;
+        if control & enable != 0 {
+            write_pci_config_word(bus, device, function, current + 2, control & !enable);
+            if (read(current) >> 16) as u16 & enable != 0 {
+                return Err("PCI_MESSAGE_INTERRUPT");
+            }
+        }
+        current = (value >> 8) as u8;
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -1367,14 +1420,14 @@ fn inl(_port: u16) -> u32 {
 fn outw(port: u16, value: u16) {
     // SAFETY:
     // 1. Invariant: `port` names a selected legacy virtio-blk word register
-    //    or the PCI config-data port for the selected function's command word.
+    //    or the PCI config-data port for a command or MSI/MSI-X control word.
     // 2. Established by: the caller bounds the Virtio BAR offset or selects
-    //    the PCI function's command register just before this word write.
+    //    the validated PCI function and register just before this word write.
     // 3. Lifetime: the I/O transaction completes before this helper returns.
     // 4. Pointer ownership: no memory pointers are used.
     // 5. Alignment: not applicable to port I/O.
     // 6. Mapped length: not applicable; port I/O is CPU-mediated.
-    // 7. Concurrency: the storage paths run single-core during boot.
+    // 7. Concurrency: these device paths run single-core during boot.
     // 8. Violation: writing a wrong port could reconfigure unrelated hardware.
     unsafe {
         asm!(

@@ -13,10 +13,11 @@ use super::{
     XhciInterruptTransferProducer, XhciTrb, accept_event_at_consumer, ack_event,
     capture_interrupt_report_prefix, command_trb_control, compiler_fence,
     configuration_from_command_state, configure_interrupt_endpoint, device_descriptor_data_trb,
-    doorbell_offset, event_ring_ptr, initialize_command_probe, input_context_ptr,
+    doorbell_offset, event_ring_ptr, input_context_ptr, prepare_command_probe,
     prepare_interrupt_transfer_at, read_device_descriptor_buffer, read_mmio_u32, read_trb,
-    stop_controller, submit_command_trb, submit_ep0_control_read, submit_ep0_no_data_request,
-    validate_interrupt_transfer_event, write_dma_u32, write_mmio_u32, zero_dma_page,
+    start_command_probe, stop_controller, submit_command_trb, submit_ep0_control_read,
+    submit_ep0_no_data_request, validate_interrupt_transfer_event, write_dma_u32, write_mmio_u32,
+    zero_dma_page,
 };
 
 const BOOT_KEYBOARD_PROTOCOL: u8 = 1;
@@ -63,7 +64,7 @@ pub(crate) fn stop_keyboard_controller(
     stop_controller(registers).map_err(driver_error)
 }
 
-pub(crate) struct XhciWorldKeyboard {
+pub(crate) struct XhciBootKeyboard {
     registers: XhciRegisterSnapshot,
     dma: XhciDmaState,
     events: XhciEventRingConsumer,
@@ -73,14 +74,20 @@ pub(crate) struct XhciWorldKeyboard {
     endpoint: u8,
 }
 
-impl XhciWorldKeyboard {
+impl XhciBootKeyboard {
     pub(crate) fn start(
         registers: XhciRegisterSnapshot,
         port: u8,
         vendor: u16,
         product: u16,
+        enable_bus_master: impl FnOnce() -> Result<(), &'static str>,
     ) -> Result<Self, &'static str> {
-        let mut state = initialize_command_probe(registers, port).map_err(driver_error)?;
+        let (dma, max_slots) = prepare_command_probe(registers).map_err(driver_error)?;
+        // The controller is halted and reset. Publishing the new event table
+        // can trigger a DMA read while the controller is still halted.
+        enable_bus_master()?;
+        let mut state =
+            start_command_probe(registers, port, dma, max_slots).map_err(driver_error)?;
         let configuration = configuration_from_command_state(
             registers,
             port,
@@ -166,7 +173,7 @@ impl XhciWorldKeyboard {
                 crate::serial::write_line("PYTHOS:WORLD:USB_RING_WRAP");
             }
             self.pending = None;
-            // Capture the next reply while the world handles and draws this
+            // Capture the next reply while the session handles and draws this
             // one. The completed bytes are now in a CPU-owned stack value.
             self.arm()?;
             return Ok(Some(bytes));

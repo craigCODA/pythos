@@ -23,6 +23,7 @@ members = [
     "user/probes/vault-pulse",
     "user/probes/world-session",
     "user/probes/graph-window",
+    "user/probes/native-terminal",
 ]
 
 [workspace.package]

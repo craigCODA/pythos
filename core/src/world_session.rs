@@ -2,8 +2,6 @@
 
 #[cfg(feature = "world-session-graph-window")]
 mod graph_window;
-#[cfg(feature = "world-session-nvme-usb")]
-mod keyboard;
 #[cfg(not(feature = "world-session-graph-window"))]
 mod store;
 
@@ -13,6 +11,7 @@ mod store;
 ))]
 compile_error!("the graph window proof uses the emulated NVMe fixture");
 
+#[cfg(feature = "world-session-nvme-target")]
 use core::arch::asm;
 
 #[cfg(not(feature = "world-session-nvme"))]
@@ -26,6 +25,12 @@ use crate::block_device::nvme_probe::NvmeLocation;
 use crate::ps2;
 #[cfg(not(feature = "world-session-graph-window"))]
 use crate::{architecture::x86_64::interrupts, proof_worker::ProofWorker, session_input};
+#[cfg(feature = "world-session-nvme-usb")]
+use crate::{
+    block_device::nvme_probe::EMULATED_TARGET,
+    usb_boot_keyboard::BootKeyboard,
+    usb_keyboard::{UsbKeyboard, UsbLocation},
+};
 use crate::{
     framebuffer,
     memory::{
@@ -145,7 +150,7 @@ fn run_session(boot: &PythBootInfo, memory: &mut PhysicalMemory) -> Result<(), &
         ..options
     };
     #[cfg(feature = "world-session-nvme-usb")]
-    let usb = keyboard::UsbLocation::discover()?;
+    let usb = UsbLocation::discover(EMULATED_TARGET)?;
     #[cfg(feature = "world-session-nvme-usb")]
     let options = KernelAddressSpaceBuildOptions {
         xhci_mmio: Some(usb.mapping()),
@@ -191,7 +196,7 @@ fn run_session(boot: &PythBootInfo, memory: &mut PhysicalMemory) -> Result<(), &
             }
             #[cfg(feature = "world-session-nvme-usb")]
             {
-                usb.with_keyboard(|keyboard| {
+                usb.with_keyboard(BootKeyboard::new(), |keyboard| {
                     run_world(boot, &kernel, holder, &worker, store, keyboard)
                 })
             }
@@ -206,7 +211,7 @@ fn run_world(
     holder: ServiceId,
     worker: &ProofWorker<INVOCATION_LEN, FRAME_LEN>,
     mut store: store::Store,
-    #[cfg(feature = "world-session-nvme-usb")] keyboard: &mut keyboard::WorldKeyboard,
+    #[cfg(feature = "world-session-nvme-usb")] keyboard: &mut UsbKeyboard,
 ) -> Result<(), &'static str> {
     let saved = store.recover()?;
     let mut frame = Frame::restored(saved.unwrap_or_else(World::blank));
@@ -254,7 +259,14 @@ fn run_world(
             return Ok(());
         }
         if next.world.revision != frame.world.revision {
-            with_input_interrupts(|| store.publish(frame.world.revision, next.world))?;
+            // SAFETY: worker exchange returned to the retained kernel root
+            // with IF clear. PIT and input handlers cannot reach the store,
+            // and publication leaves the root and IF intact.
+            unsafe {
+                interrupts::with_input_interrupts(|| {
+                    store.publish(frame.world.revision, next.world)
+                })?;
+            }
             report_edit(next.world);
         }
         if next != frame {
@@ -267,28 +279,18 @@ fn run_world(
 
 #[cfg(not(feature = "world-session-graph-window"))]
 fn present(boot: &PythBootInfo, frame: Frame) -> Result<(), &'static str> {
-    with_input_interrupts(|| framebuffer::world_scene::render(&boot.framebuffer, &frame))
-        .inspect_err(|_| {
-            report("RENDER_CANDIDATE", frame);
-            serial::write_line(frame.view.notice.label());
+    // SAFETY: the native world enters presentation on the retained kernel
+    // root with IF clear and no proof preemption. PIT and input handlers
+    // cannot reach the renderer, which keeps the root and IF intact.
+    unsafe {
+        interrupts::with_input_interrupts(|| {
+            framebuffer::world_scene::render(&boot.framebuffer, &frame)
         })
-}
-
-fn with_input_interrupts<T>(work: impl FnOnce() -> T) -> T {
-    // SAFETY: the native session calls this on its retained kernel root
-    // with IF clear. USB setup allows the initialized PIT handler. Legacy
-    // world presentation and storage also allow the bound PS/2 producers.
-    // Their handlers cannot borrow the renderer, store, or USB driver,
-    // switch roots, or reenter this consumer. STI has no pointer, alignment,
-    // or mapped-span requirements. Calling it in another context could
-    // expose incomplete mappings or state to an interrupt.
-    unsafe { asm!("sti", options(nostack)) };
-    let result = work();
-    // SAFETY: restore the caller's IF-clear invariant before it touches the
-    // worker root or rechecks the queue. This instruction has no pointer,
-    // alignment, or length requirements and runs on the same mapped CPU.
-    unsafe { asm!("cli", options(nostack)) };
-    result
+    }
+    .inspect_err(|_| {
+        report("RENDER_CANDIDATE", frame);
+        serial::write_line(frame.view.notice.label());
+    })
 }
 
 #[cfg(not(feature = "world-session-graph-window"))]

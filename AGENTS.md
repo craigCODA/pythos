@@ -102,6 +102,11 @@ Native world editing and PythTIG presentation have their own QEMU proofs.
 ADR 0121 governs the next interaction design. The proposed authored-object
 action still requires explicit invocation and its own acceptance contract.
 
+The owner invoked the [native terminal proof](docs/decisions/0122-native-terminal-usb-proof.md).
+Its PythCore USB keyboard and protected request task passed QEMU acceptance.
+The hardware ISO is built for the ADR 0117 target. A physical boot and
+visible replies are the remaining acceptance check.
+
 ### Historical hardware observation baseline
 
 Phase 15 established bounded network-hardware observation through ADR 0109.

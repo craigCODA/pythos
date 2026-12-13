@@ -39,7 +39,11 @@ def main():
     original = disk.read_bytes()
 
     state = world.state
-    with world.guest(iso, disk, scratch, "first-boot", nvme=True, runner_args=RUNNER_ARGS) as first:
+    # Software emulation must render the full 45-input sequence within this boot.
+    with world.guest(
+        iso, disk, scratch, "first-boot", nvme=True,
+        runner_args=(*RUNNER_ARGS, "--timeout", "90"),
+    ) as first:
         first.wait("USB_KEYBOARD_READY")
         first.wait(state("READY", 0, 0))
         # More than two wraps of both hardware rings, including key release reports.

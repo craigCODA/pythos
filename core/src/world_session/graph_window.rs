@@ -26,7 +26,7 @@ use crate::{
     session_input,
 };
 
-use super::{field, signed, with_input_interrupts};
+use super::{field, signed};
 use journal::{Journal, Placement, Progress};
 use layout::{Layout, Pose, Update};
 
@@ -117,9 +117,14 @@ pub(super) fn run(
         let now = timer::ticks();
         let frame = (now - origin) / TICKS_PER_FRAME;
         if frame > last_frame {
-            with_input_interrupts(|| {
-                presenter.draw(&scene, layout.position, layout.cursor, frame)
-            })?;
+            // SAFETY: the graph loop runs at IF clear on its retained
+            // kernel root. Input and PIT handlers cannot reach the
+            // presenter, which keeps IF and the root intact.
+            unsafe {
+                interrupts::with_input_interrupts(|| {
+                    presenter.draw(&scene, layout.position, layout.cursor, frame)
+                })?;
+            }
             report_frame(&scene, &layout, frame, journal.saving())?;
             last_frame = frame;
         }

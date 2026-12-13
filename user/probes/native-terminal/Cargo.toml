@@ -1,0 +1,18 @@
+[package]
+name = "pythos-user-native-terminal"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+pythos-shared = { path = "../../../shared", features = ["native-terminal-proof"] }
+
+[features]
+native = []
+
+[[bin]]
+name = "pythos-user-native-terminal"
+path = "src/main.rs"
+required-features = ["native"]
