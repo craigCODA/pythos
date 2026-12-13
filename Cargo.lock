@@ -503,6 +503,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "pythos-user-native-terminal"
+version = "0.1.0"
+dependencies = [
+ "pythos-shared",
+]
+
+[[package]]
 name = "pythos-user-network-port-probe"
 version = "0.1.0"
 dependencies = [

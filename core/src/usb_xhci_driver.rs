@@ -5,12 +5,10 @@
 use core::cell::UnsafeCell;
 use core::sync::atomic::{Ordering, compiler_fence};
 
-#[cfg(feature = "world-session-nvme-usb")]
-mod world_keyboard;
-#[cfg(feature = "world-session-nvme-usb")]
-pub(crate) use world_keyboard::{
-    XhciWorldKeyboard, claim_keyboard_controller, stop_keyboard_controller,
-};
+#[cfg(feature = "native-usb-keyboard")]
+mod keyboard;
+#[cfg(all(not(test), feature = "native-usb-keyboard"))]
+pub(crate) use keyboard::{XhciBootKeyboard, claim_keyboard_controller, stop_keyboard_controller};
 
 pub const XHCI_TRB_TYPE_ENABLE_SLOT: u8 = 9;
 pub const XHCI_TRB_TYPE_ADDRESS_DEVICE: u8 = 11;
@@ -29,9 +27,9 @@ pub const XHCI_TRB_ADDRESS_DEVICE_BSR: u32 = 1 << 9;
 pub const XHCI_DRIVER_MMIO_LEN: u64 = 0x4000;
 
 const XHCI_COMMAND_RING_TRBS: usize = 16;
-#[cfg(not(feature = "world-session-nvme-usb"))]
+#[cfg(not(feature = "native-usb-keyboard"))]
 const XHCI_CONTROL_RING_TRBS: usize = 16;
-#[cfg(feature = "world-session-nvme-usb")]
+#[cfg(feature = "native-usb-keyboard")]
 const XHCI_CONTROL_RING_TRBS: usize = 32;
 const XHCI_INTERRUPT_RING_TRBS: usize = 16;
 const XHCI_EVENT_RING_TRBS: usize = 16;
@@ -940,7 +938,7 @@ struct XhciDmaState {
     interrupt_report_buffer_phys: u64,
 }
 
-#[cfg(any(feature = "usb-xhci-command-probe", feature = "world-session-nvme-usb"))]
+#[cfg(any(feature = "usb-xhci-command-probe", feature = "native-usb-keyboard"))]
 struct XhciCommandProbeState {
     result: XhciCommandProbeResult,
     dma: XhciDmaState,
@@ -992,10 +990,7 @@ pub fn run_descriptor_probe(
     device_descriptor_from_command_state(registers, &mut state, address)
 }
 
-#[cfg(any(
-    feature = "usb-xhci-descriptor-probe",
-    feature = "world-session-nvme-usb"
-))]
+#[cfg(any(feature = "usb-xhci-descriptor-probe", feature = "native-usb-keyboard"))]
 fn device_descriptor_from_command_state(
     registers: crate::usb_xhci_probe::XhciRegisterSnapshot,
     state: &mut XhciCommandProbeState,
@@ -1085,7 +1080,7 @@ pub fn run_configuration_probe(
 
 #[cfg(any(
     feature = "usb-xhci-configuration-probe",
-    feature = "world-session-nvme-usb"
+    feature = "native-usb-keyboard"
 ))]
 fn configuration_from_command_state(
     registers: crate::usb_xhci_probe::XhciRegisterSnapshot,
@@ -1097,9 +1092,9 @@ fn configuration_from_command_state(
     if address.address_device_completion_code != XHCI_COMPLETION_SUCCESS {
         return Err(XhciDriverError::AddressDeviceNonSuccess);
     }
-    #[cfg(feature = "world-session-nvme-usb")]
+    #[cfg(feature = "native-usb-keyboard")]
     if boot_protocol == Some(1) {
-        world_keyboard::apply_device_control_packet_size(registers, state, address)?;
+        keyboard::apply_device_control_packet_size(registers, state, address)?;
     }
     let descriptor = device_descriptor_from_command_state(registers, state, address)?;
     if descriptor.descriptor_completion_code != XHCI_COMPLETION_SUCCESS {
@@ -1373,7 +1368,7 @@ fn endpoint_configuration_from_command_state(
 
 #[cfg(any(
     feature = "usb-xhci-endpoint-configuration-probe",
-    feature = "world-session-nvme-usb"
+    feature = "native-usb-keyboard"
 ))]
 fn configure_interrupt_endpoint(
     registers: crate::usb_xhci_probe::XhciRegisterSnapshot,
@@ -1465,7 +1460,7 @@ fn configure_interrupt_endpoint(
     })
 }
 
-#[cfg(any(feature = "usb-xhci-address-probe", feature = "world-session-nvme-usb"))]
+#[cfg(any(feature = "usb-xhci-address-probe", feature = "native-usb-keyboard"))]
 fn address_device_from_command_state(
     registers: crate::usb_xhci_probe::XhciRegisterSnapshot,
     port_number: u8,
@@ -1545,11 +1540,19 @@ fn address_device_from_command_state(
     })
 }
 
-#[cfg(any(feature = "usb-xhci-command-probe", feature = "world-session-nvme-usb"))]
+#[cfg(feature = "usb-xhci-command-probe")]
 fn initialize_command_probe(
     registers: crate::usb_xhci_probe::XhciRegisterSnapshot,
     port_number: u8,
 ) -> Result<XhciCommandProbeState, XhciDriverError> {
+    let (dma, max_slots) = prepare_command_probe(registers)?;
+    start_command_probe(registers, port_number, dma, max_slots)
+}
+
+#[cfg(any(feature = "usb-xhci-command-probe", feature = "native-usb-keyboard"))]
+fn prepare_command_probe(
+    registers: crate::usb_xhci_probe::XhciRegisterSnapshot,
+) -> Result<(XhciDmaState, u8), XhciDriverError> {
     emit_line("PYTHOS:CORE:USB_XHCI_PROBE:XHCI_DRIVER_START");
     driver_mmio_required_len(registers)?;
     if registers.pagesize & 1 == 0 {
@@ -1570,11 +1573,19 @@ fn initialize_command_probe(
     wait_controller_ready(registers)?;
     emit_line("PYTHOS:CORE:USB_XHCI_PROBE:XHCI_CONTROLLER_RESET_READY");
 
-    let dma = prepare_dma_state(scratchpad_count)?;
+    Ok((prepare_dma_state(scratchpad_count)?, max_slots))
+}
+
+#[cfg(any(feature = "usb-xhci-command-probe", feature = "native-usb-keyboard"))]
+fn start_command_probe(
+    registers: crate::usb_xhci_probe::XhciRegisterSnapshot,
+    port_number: u8,
+    dma: XhciDmaState,
+    max_slots: u8,
+) -> Result<XhciCommandProbeState, XhciDriverError> {
     configure_rings(registers, dma, max_slots)?;
     emit_line("PYTHOS:CORE:USB_XHCI_PROBE:XHCI_COMMAND_RING_READY");
     emit_line("PYTHOS:CORE:USB_XHCI_PROBE:XHCI_EVENT_RING_READY");
-
     start_controller(registers)?;
     let usbsts_after_start = read_operational_u32(registers, XHCI_OP_USBSTS_OFFSET)?;
     emit_hex(
@@ -1636,7 +1647,7 @@ fn initialize_command_probe(
             noop_completion_code: noop.completion_code(),
             enable_slot_completion_code: enable_slot.completion_code(),
             slot_id: enable_slot.slot_id(),
-            scratchpad_count: scratchpad_count as u16,
+            scratchpad_count: dma.scratchpad_count as u16,
             usbsts_after_start,
             portsc_after_reset,
         },
@@ -3666,7 +3677,7 @@ mod tests {
         );
         assert_eq!(read_dma_u32(input_context_ptr(), 80), 8);
         assert_eq!(
-            read_trb(control_ring_ptr(), 15).trb_type(),
+            read_trb(control_ring_ptr(), XHCI_CONTROL_RING_TRBS - 1).trb_type(),
             XHCI_TRB_TYPE_LINK
         );
     }
@@ -4294,12 +4305,12 @@ mod tests {
         );
         assert_eq!(control_index, 11);
 
-        let mut exhausted = 14usize;
+        let mut exhausted = XHCI_CONTROL_RING_TRBS - 2;
         assert_eq!(
             reserve_no_data_control_transfer(&mut exhausted),
             Err(XhciDriverError::ControlRingExhausted)
         );
-        assert_eq!(exhausted, 14);
+        assert_eq!(exhausted, XHCI_CONTROL_RING_TRBS - 2);
     }
 
     #[test]

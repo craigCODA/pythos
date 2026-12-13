@@ -43,6 +43,10 @@ check governs an action even when the task and its relationships are visible.
   and save, and the native renderer restored its committed placement at boot.
   [Editable world proof](docs/decisions/0114-native-editable-world.md) ·
   [PythTIG presentation proof](docs/decisions/0118-native-graph-window.md)
+- **Native USB terminal.** PythCore received USB keyboard input and a
+  protected PythOS task answered `help` and `status`. The QEMU test checked
+  the visible replies and verified controller shutdown on Escape.
+  [Native terminal proof](docs/decisions/0122-native-terminal-usb-proof.md)
 
 Physical Kai boot requires root provisioning and hardware acceptance. The
 resident Kai session and a firmware-stage graph are design work. The next
@@ -61,6 +65,7 @@ python -B scripts/test-vault-pulse.py
 python -B scripts/test-kai-vault-boot.py
 python -B scripts/test-world-session.py
 python -B scripts/test-graph-window.py
+python -B scripts/test-native-terminal.py
 ```
 
 The harnesses build the opt-in profiles and use disposable QEMU disk images.
@@ -68,7 +73,7 @@ The Kai boot check prints `PYTHOS_KAI_VAULT_BOOT_OK` after verifying the serial
 sequence and committed image.
 
 GitHub Actions runs the milestone and handoff suites on Ubuntu 24.04.
-The handoff job includes the native Kai and spatial world proofs.
+The handoff job includes the native Kai, spatial world, and USB terminal proofs.
 [QEMU Acceptance workflow](.github/workflows/qemu-acceptance.yml)
 
 To try the native PythTIG presentation interactively, drag the title bar and
@@ -78,6 +83,9 @@ placement from its emulated NVMe disk.
 ```text
 python -B scripts/build-graph-window.py target/kai-world/native/graph-window-play --play
 ```
+
+The hardware boot images and their target requirements are listed with
+their SHA-256 checksums. [PythOS Releases](https://github.com/craigCODA/pythos/releases)
 
 ## Architecture and earlier evidence
 

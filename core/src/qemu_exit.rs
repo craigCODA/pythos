@@ -7,7 +7,8 @@ use pythos_shared::qemu_exit;
     feature = "verify",
     feature = "vault-pulse-probe",
     feature = "world-session-probe",
-    feature = "nvme-read-probe"
+    feature = "nvme-read-probe",
+    feature = "native-terminal-qemu"
 ))]
 pub fn success() -> ! {
     exit(qemu_exit::SUCCESS);

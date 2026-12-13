@@ -13,6 +13,8 @@ pub mod init_pak;
 pub mod input_types;
 pub mod ipv4_markers;
 pub mod link_layer_markers;
+#[cfg(feature = "native-terminal-proof")]
+pub mod native_terminal;
 pub mod network_port_abi;
 pub mod normal_session_abi;
 pub mod object_shell_abi;

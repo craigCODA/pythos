@@ -8,8 +8,6 @@ pub(crate) use world_disk::RecordCompletion;
 pub(crate) use world_disk::WorldDisk;
 #[cfg(feature = "world-session-nvme-target")]
 mod target;
-#[cfg(feature = "world-session-nvme-usb")]
-pub(crate) use target::disable_pci_message_interrupts;
 #[cfg(feature = "world-session-nvme-target")]
 pub(crate) const EMULATED_TARGET: bool = target::TARGET.emulated;
 

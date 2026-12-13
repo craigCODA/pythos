@@ -397,8 +397,11 @@ jobs:
           python -B scripts/test-vault-pulse.py --boot-view
           python -B scripts/test-nvme-target.py
           python -B scripts/test-nvme-world.py
+          python -B scripts/test-nvme-world-usb.py
           python -B scripts/test-graph-window.py
           python -B scripts/test-kai-vault-boot.py
+          cargo test -p pythos-user-native-terminal
+          python -B scripts/test-native-terminal.py
 
       - name: Upload handoff logs
         if: always()

@@ -5,7 +5,7 @@ use core::arch::asm;
 use crate::architecture::x86_64::timer;
 
 use super::{StorageController, read_config_u32};
-use crate::block_device::write_pci_config_word;
+use crate::block_device::disable_pci_message_interrupts;
 
 pub(super) struct Target {
     pub vendor: u16,
@@ -22,13 +22,7 @@ pub(super) struct Target {
 
 pub(super) const TARGET: Target = include!(env!("PYTHOS_NVME_WORLD_TARGET"));
 
-const PCI_STATUS_HAS_CAPABILITIES: u32 = 1 << 20;
-const PCI_CAPABILITY_POINTER: u8 = 0x34;
 const PCI_SUBSYSTEM_ID: u8 = 0x2c;
-const CAP_MSI: u8 = 0x05;
-const CAP_MSIX: u8 = 0x11;
-const MSI_ENABLE: u16 = 1;
-const MSIX_ENABLE: u16 = 1 << 15;
 const STALLED_TIMER_SPINS: usize = 20_000_000;
 
 pub(super) fn matches_pci(controller: StorageController) -> bool {
@@ -43,44 +37,6 @@ pub(super) fn disable_message_interrupts(
     controller: StorageController,
 ) -> Result<(), &'static str> {
     disable_pci_message_interrupts(controller.bus, controller.device, controller.function)
-}
-
-pub(crate) fn disable_pci_message_interrupts(
-    bus: u8,
-    device: u8,
-    function: u8,
-) -> Result<(), &'static str> {
-    let read = |offset| read_config_u32(bus, device, function, offset);
-    if read(4) & PCI_STATUS_HAS_CAPABILITIES == 0 {
-        return Ok(());
-    }
-    let mut current = read(PCI_CAPABILITY_POINTER) as u8;
-    let mut seen = 0u64;
-    while current != 0 {
-        if current < 0x40 || !current.is_multiple_of(4) {
-            return Err("PCI_CAPABILITY_LAYOUT");
-        }
-        let bit = 1u64 << (current / 4);
-        if seen & bit != 0 {
-            return Err("PCI_CAPABILITY_LAYOUT");
-        }
-        seen |= bit;
-        let value = read(current);
-        let enable = match value as u8 {
-            CAP_MSI => MSI_ENABLE,
-            CAP_MSIX => MSIX_ENABLE,
-            _ => 0,
-        };
-        let control = (value >> 16) as u16;
-        if control & enable != 0 {
-            write_pci_config_word(bus, device, function, current + 2, control & !enable);
-            if (read(current) >> 16) as u16 & enable != 0 {
-                return Err("PCI_MESSAGE_INTERRUPT");
-            }
-        }
-        current = (value >> 8) as u8;
-    }
-    Ok(())
 }
 
 fn read_pci(controller: StorageController, offset: u8) -> u32 {

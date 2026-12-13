@@ -177,7 +177,11 @@ world-session-nvme-target = ["world-session-nvme"]
 # First-boot preparation of a blank, identity-bound native world store.
 world-session-nvme-initialize = ["world-session-nvme-target"]
 # Native keyboard input for the identity-bound world.
-world-session-nvme-usb = ["world-session-nvme-target"]
+world-session-nvme-usb = ["world-session-nvme-target", "native-usb-keyboard"]
+native-usb-keyboard = []
+# ADR 0122 terminal proof on the selected USB keyboard and GOP display.
+native-terminal = ["native-usb-keyboard", "pythos-shared/native-terminal-proof"]
+native-terminal-qemu = ["native-terminal"]
 # ADR 0112 polling read of one disposable NVMe namespace in QEMU.
 nvme-read-probe = []
 

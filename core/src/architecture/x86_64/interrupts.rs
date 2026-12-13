@@ -153,6 +153,31 @@ pub fn initialize() -> Result<(), ()> {
     Ok(())
 }
 
+/// Run bounded kernel work while the PIT and enabled input IRQs can run.
+///
+/// # Safety
+/// Enter at CPL0 with IF clear on the retained kernel root. Only the
+/// installed timer and input handlers may run, with no proof preemption or
+/// handler-shared borrow. Work must retain the same root and interrupt state
+/// until it returns. The helper restores IF clear upon return.
+#[cfg(all(
+    not(test),
+    any(feature = "world-session-probe", feature = "native-usb-keyboard")
+))]
+pub(crate) unsafe fn with_input_interrupts<T>(work: impl FnOnce() -> T) -> T {
+    // SAFETY: the caller establishes the IRQ-ready mappings on the retained
+    // single-CPU root and excludes preemption for the closure's duration.
+    // STI uses no pointers and has no alignment or mapped-span requirements.
+    // A violation could expose incomplete mappings or state to an interrupt.
+    unsafe { asm!("sti", options(nostack)) };
+    let result = work();
+    // SAFETY: work retained the same root and CPU. CLI restores the caller's
+    // IF-clear invariant before it resumes queue or address-space operations.
+    // CLI uses no pointers, alignment, or mapped span.
+    unsafe { asm!("cli", options(nostack)) };
+    result
+}
+
 /// Sleep until one interrupt, returning with maskable interrupts disabled.
 ///
 /// # Safety
